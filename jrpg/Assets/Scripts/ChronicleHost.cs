@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -59,9 +59,20 @@ public sealed class ChronicleHost : MonoBehaviour
         string folder = Path.Combine(Application.temporaryCachePath, "MirenCheck");
         Directory.CreateDirectory(folder);
         yield return new WaitForSecondsRealtime(1.4f);
-        foreach (string stage in new[] { "title", "battle", "combo" }) {
-            if (stage != "title") game.Key("debug-" + stage);
+        int quality = QualitySettings.GetQualityLevel();
+        foreach (string stage in new[] { "title", "region", "squad", "levelup", "growth", "coast", "mist", "crab", "loot", "alley", "occlusion", "harbor", "street", "inn", "shop", "house", "gate", "tower", "dialog", "market", "bag", "gear", "techniques", "magic", "items", "target", "low", "battle", "combo" }) {
+            if (stage == "low") QualitySettings.SetQualityLevel(0,false);
+            if (stage == "battle") QualitySettings.SetQualityLevel(quality,false);
+            if (stage == "target") game.Key("1");
+            else if (stage != "title") game.Key("debug-" + stage);
             for (int i = 0; i < 3; i++) yield return end;
+            if (stage == "low" || stage == "battle") {
+                for (int i=0; i<30; i++) yield return end;
+                double start = Time.realtimeSinceStartupAsDouble;
+                for (int i=0; i<120; i++) yield return end;
+                double ms = (Time.realtimeSinceStartupAsDouble-start)*1000/120;
+                Debug.Log($"Miren frame {Screen.width}x{Screen.height} quality {QualitySettings.GetQualityLevel()} mean {ms:F2} ms (120 frames, vsync {QualitySettings.vSyncCount})");
+            }
             var capture = ScreenCapture.CaptureScreenshotAsTexture();
             if (capture == null) { Debug.LogError("No rendered frame."); Application.Quit(2); yield break; }
             File.WriteAllBytes(Path.Combine(folder, stage + ".png"), capture.EncodeToPNG());
@@ -105,6 +116,7 @@ public sealed class ChronicleHost : MonoBehaviour
         }
     }
 
+    void OnApplicationFocus(bool active) { if(!active) game?.StopWalking(); }
     void Update()
     {
         if (requested != null && !music.isPlaying)
@@ -135,6 +147,8 @@ public sealed class ChronicleHost : MonoBehaviour
             case KeyCode.Return: case KeyCode.KeypadEnter: case KeyCode.Space: return "ok";
             case KeyCode.Escape: return "back";
             case KeyCode.M: return "m";
+            case KeyCode.I: return "i";
+            case KeyCode.Tab: return "tab";
             case KeyCode.D: return "d";
         }
         int digit = (int)code - ((int)code >= (int)KeyCode.Keypad0 ? (int)KeyCode.Keypad0 : (int)KeyCode.Alpha0);
@@ -163,6 +177,9 @@ public sealed class ChronicleHost : MonoBehaviour
                     game.Click(pointer.x, pointer.y);
                     evt.Use();
                 }
+                break;
+            case EventType.KeyUp:
+                game.Release(KeyName(evt.keyCode));
                 break;
             case EventType.KeyDown:
                 string key = KeyName(evt.keyCode);
@@ -197,9 +214,58 @@ sealed class UnityCanvas : ArtCanvas, IDisposable
     float scale;
     Vector2 offset;
     bool drawing;
+    readonly Material scene = Effect("MirenScene"), actor = Effect("MirenActor");
+    readonly List<Vector3> vertices = new List<Vector3>(8192);
+    readonly List<Color32> shades = new List<Color32>(8192);
+    readonly Mesh sprite = new Mesh { name = "Miren billboard", hideFlags = HideFlags.HideAndDontSave };
+    readonly List<int> indices = new List<int>(8192);
+    bool detailed;
+    Vector2 foot;
+    bool collecting, night, atlas;
+
+    static Material Effect(string name)
+    {
+        var shader = Resources.Load<Shader>(name);
+        return shader && shader.isSupported ? new Material(shader) { hideFlags = HideFlags.HideAndDontSave } : null;
+    }
+
+    public override void BeginActor(float x, float y)
+    {
+        if (!actor || atlas) return;
+        Flush();
+        foot = new Vector2(Mathf.Round(x), Mathf.Round(y));
+        vertices.Clear();
+        shades.Clear();
+        collecting = true;
+    }
+
+    public override void EndActor()
+    {
+        if (!collecting) return;
+        collecting = false;
+        if (vertices.Count == 0) return;
+        // Upload each frame once. Both passes consume the same vertex and index buffers.
+        if (indices.Count > vertices.Count) indices.RemoveRange(vertices.Count, indices.Count - vertices.Count);
+        while (indices.Count < vertices.Count) indices.Add(indices.Count);
+        sprite.Clear();
+        sprite.SetVertices(vertices);
+        sprite.SetColors(shades);
+        sprite.SetIndices(indices, MeshTopology.Quads, 0, false);
+        actor.SetVector("_Foot", new Vector4(foot.x, foot.y, night ? 1 : 0, 0));
+        actor.SetVector("_Viewport", new Vector4(1280 * scale / Screen.width, 720 * scale / Screen.height, 0, 0));
+        // Project the same animated silhouette onto the floor before drawing the upright sprite.
+        for (int pass = detailed && foot.y >= 400 ? 1 : 0; pass >= 0; pass--)
+        {
+            actor.SetFloat("_Shadow", pass);
+            actor.SetInt("_WriteDepth", 1-pass);
+            if (!actor.SetPass(0)) continue;
+            Graphics.DrawMeshNow(sprite, Matrix4x4.identity);
+        }
+    }
 
     public UnityCanvas()
     {
+        sprite.MarkDynamic();
         Shader shader = Shader.Find("Hidden/Internal-Colored");
         if (!shader || !shader.isSupported) return;
         tint = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
@@ -214,6 +280,7 @@ sealed class UnityCanvas : ArtCanvas, IDisposable
     {
         scale = zoom;
         offset = origin;
+        detailed = SystemInfo.graphicsShaderLevel >= 35 && QualitySettings.GetQualityLevel() > 0;
         try
         {
             game.Draw(this);
@@ -267,6 +334,17 @@ sealed class UnityCanvas : ArtCanvas, IDisposable
     public override void Rect(float x, float y, float w, float h, string color)
     {
         if (w <= 0 || h <= 0) return;
+        if (collecting)
+        {
+            Color32 shade = Parse(color);
+            shades.Add(shade); shades.Add(shade);
+            shades.Add(shade); shades.Add(shade);
+            vertices.Add(new Vector3(x,y));
+            vertices.Add(new Vector3(x+w,y));
+            vertices.Add(new Vector3(x+w,y+h));
+            vertices.Add(new Vector3(x,y+h));
+            return;
+        }
         if (Begin(color))
         {
             GL.Vertex3(x,y,0); GL.Vertex3(x+w,y,0);
@@ -302,7 +380,37 @@ sealed class UnityCanvas : ArtCanvas, IDisposable
             texture = Resources.Load<Texture2D>(asset);
             textures.Add(asset, texture);
         }
-        if (texture) GUI.DrawTexture(Bounds(x,y,w,h), texture, ScaleMode.StretchToFill);
+        atlas = asset == "Atlas";
+        night = asset == "Midnight" || asset == "Arcana";
+        if (!texture) return;
+        if (scene && !atlas && detailed)
+        {
+            scene.SetTexture("_MainTex", texture);
+            scene.SetFloat("_Night", night ? 1 : 0);
+            scene.SetFloat("_Water", asset == "Harbor" || asset == "Morning" ? 1 : 0);
+            if (scene.SetPass(0))
+            {
+                GL.PushMatrix();
+                GL.LoadPixelMatrix(0,Screen.width,Screen.height,0);
+                var b = Bounds(x,y,w,h);
+                // Join the vertical painting to the floor 60 stage pixels below the horizon.
+                const float seam = 1f - 320f / 720f;
+                float mid = b.y + b.height * (1f - seam);
+                GL.Begin(GL.QUADS);
+                GL.TexCoord2(0,1); GL.Vertex3(b.x,b.y,0);
+                GL.TexCoord2(1,1); GL.Vertex3(b.xMax,b.y,0);
+                GL.TexCoord2(1,seam); GL.Vertex3(b.xMax,mid,0);
+                GL.TexCoord2(0,seam); GL.Vertex3(b.x,mid,0);
+                GL.TexCoord2(0,seam); GL.Vertex3(b.x,mid,0);
+                GL.TexCoord2(1,seam); GL.Vertex3(b.xMax,mid,0);
+                GL.TexCoord2(1,0); GL.Vertex3(b.xMax,b.yMax,0);
+                GL.TexCoord2(0,0); GL.Vertex3(b.x,b.yMax,0);
+                GL.End();
+                GL.PopMatrix();
+                return;
+            }
+        }
+        GUI.DrawTexture(Bounds(x,y,w,h), texture, ScaleMode.StretchToFill);
     }
 
     public override void Text(string label, float x, float y, float w, float h,
@@ -320,6 +428,9 @@ sealed class UnityCanvas : ArtCanvas, IDisposable
     public void Dispose()
     {
         UnityEngine.Object.Destroy(tint);
+        UnityEngine.Object.Destroy(actor);
+        UnityEngine.Object.Destroy(scene);
+        UnityEngine.Object.Destroy(sprite);
         UnityEngine.Object.Destroy(gothic);
         UnityEngine.Object.Destroy(batang);
     }

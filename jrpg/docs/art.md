@@ -37,3 +37,31 @@ Create a new gameplay background in the same detailed HD-2D pixel-art fantasy RP
 ### [Arcana.png](../Assets/Resources/Arcana.png)
 
 Production-ready new gameplay background in the same original HD-2D pixel-art time travel fantasy RPG as the reference image. Wide 16:9, same viewpoint. This is the Age of Magic. A breathtaking impossible royal academy and city of magicians with ornate ivory arches, teal roofs, hanging gardens of pink flowers, thin waterfalls pouring off floating islands in the sky, enormous floating turquoise faceted crystals held inside gold armillary rings, magic motes and warm window lights, peach and pink sherbet colored clouds and luminous lavender sunset, deep indigo and teal shadows. Dramatic layered perspective, magical mood, playable RPG screenshot look. The bottom 42% is a horizontal EMPTY playable dark indigo marble tiled terrace trimmed with intricate golden inlay from left to right, no obstructions at all, slightly elevated view. Highly detailed colorful pixel art with cinematic lighting, hand-placed pixel clusters, refined pixel textures, tilt-shift foreground corners and distant clouds. No clock tower, no people, no player, no monsters, no text, no logo, no UI.
+
+## 2026-12-29 HD-2D 렌더링 1차
+
+- 9명 캐릭터는 기존 동작과 표시 크기를 유지하고 내부 격자 각 축을 2배로 늘린다. 주변 도트에 따라 머리·피부·의상·무기에 8개 보조색을 배치한다.
+- Unity에서 캐릭터와 보스의 사각형 묶음을 카메라 정면 평면으로 투영한다. 발 높이로 깊이를 추정하고 바닥에 현재 실루엣을 한 번 더 투영한다. 광원은 셰이더에서 주광과 보조광을 근사한다.
+- 배경 한 패스에서 높이를 깊이로 근사해 틸트 시프트, 밉맵 기반 초점 흐림과 블룸, 플레어·비네트·안개·패럴랙스를 처리한다. Harbor와 Morning에만 수면 색상과 위치를 이용한 반사 근사를 적용한다. 기존 먼지 파티클과 UI는 별도 레이어다.
+- 최저 품질 또는 셰이더 모델 3.5 미만이면 배경 패스와 투영 그림자를 생략한다. 발 위치가 화면 위쪽인 경우에도 투영 그림자를 생략한다. 지도는 원본 유지. 전체 3D 지형 및 물리 기반 반사는 후속 대상.
+- 별도 Windows판에서는 배경을 처음 읽을 때 광량과 비네트를 구워 두고 천천히 이동시킨다. [시작](preview-title.png) · [전투](preview-battle.png) · [합격기](preview-combo.png)
+
+## 2차 깊이와 메시
+
+바닥과 원경을 원근 투영한 두 평면으로 분리하고 캐릭터와 깊이 버퍼를 공유한다. 발 위치에 따라 표시 크기를 ±5% 안에서 바꾼다. 동적 메시를 그림자와 본체가 공유한다. 반사 샘플을 수면 영역으로 제한한다. 건물별 입체 모델링, 물리 반사 및 실시간 그림자 맵은 남아 있다.
+
+[전투](stage2-battle.png) · [특기](stage2-techniques.png) · [마법](stage2-magic.png) · [아이템](stage2-items.png) · [장비](stage2-gear.png) · [합격기](stage2-combo.png) · [낮은 품질](stage2-low.png) · [1080p](hd-battle.png)
+
+## 미렌항 4차 Unity 화면
+
+[부두](stage4-harbor.png) · [마을 거리](stage4-street.png) · [여관](stage4-inn.png) · [잡화점](stage4-shop.png) · [민가](stage4-house.png) · [수문](stage4-gate.png) · [시계탑](stage4-tower.png) · [주민 의뢰](stage4-dialog.png) · [거래](stage4-market.png)
+
+## 5차 시연 · 추적 카메라와 건물 가림
+
+거리의 세 건물은 3차원 좌표로 지붕·측벽과 그림자 모서리를 계산해 기존 ArtCanvas에 투영한다. 카메라 이동량에 따라 드러나는 측벽과 원경의 이동 속도가 달라진다. 거리의 충돌 범위와 앞뒤 그리기 순서는 발 좌표로 결정한다. Unity와 별도 Windows판이 같은 계산을 사용한다. 건물은 별도 Unity MeshRenderer 오브젝트로 제작하지 않았다.
+
+[거리](stage5-street.png) · [측벽](stage5-alley.png) · [가림](stage5-occlusion.png) · [해안길](stage5-coast.png) · [안개해파리](stage5-mist.png) · [파도게 전투](stage5-crab.png) · [승리](stage5-loot.png)
+
+## 6차 Unity 화면
+
+[지역 필드](stage6-region.png) · [3마리 전투](stage6-squad.png) · [레벨업](stage6-levelup.png) · [희귀 장비](stage6-growth.png) · [상점](stage6-market.png)

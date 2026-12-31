@@ -28,7 +28,7 @@ public sealed partial class Chronicle
     }
     void Search() {
         for(int i=0;i<recruit;i++) {
-            if(RelicPort[i]==port && RelicEra[i]==era && !cast[i].Equipped) {
+            if(RelicPort[i]==port && RelicEra[i]==era && !cast[i].OwnsRelic) {
                 cast[i].Equipped=true;
                 cast[i].Recover();
                 Say(cast[i].Name+"의 최강 장비 발견   ·   "+cast[i].Relic+" 장착");
@@ -50,6 +50,8 @@ public sealed partial class Chronicle
         Button("흔적 조사",969,550,238,46,Search);
         Button("제비호로 귀환",969,607,238,46,()=>Switch(View.Atlas));
         Tools();
+        if(port==0) Button("마을 탐험",694,89,120,42,EnterHarbor,false,16);
+        Button("필드 전투",834,89,135,42,OpenField,true,16);
     }
     void Atlas() {
         c.Image("Atlas",0,0,1280,720);
@@ -81,6 +83,45 @@ public sealed partial class Chronicle
     }
 
     int swap=-1;
+    bool showGear;
+    int gearSlot;
+    static readonly string[] SlotNames={"무기","방어구","투구","장신구 1","장신구 2"};
+
+    static string BonusText(JobStats stats) {
+        string text="";
+        if(stats.Hp>0) text+=" HP +"+stats.Hp;
+        if(stats.Mp>0) text+=" MP +"+stats.Mp;
+        if(stats.Atk>0) text+=" 공격 +"+stats.Atk;
+        if(stats.Mag>0) text+=" 마력 +"+stats.Mag;
+        if(stats.Def>0) text+=" 방어 +"+stats.Def;
+        if(stats.Spd>0) text+=" 속도 +"+stats.Spd;
+        return text.TrimStart();
+    }
+    void GearPanel(Hero h) {
+        c.Text("장비 선택",752,130,216,42,21,Gold,0,true);
+        for(int i=0;i<SlotNames.Length;i++) {
+            int slot=i;
+            int key=h.GearAt(slot);
+            string item=h.GearName(slot,key)+(key==0?"":"   ["+Hero.GearTag(slot,key)+"]");
+            Button(SlotNames[slot]+"    ·    "+item,748,177+44*i,455,39,
+                ()=>gearSlot=slot,gearSlot==slot,16);
+        }
+        c.Text(SlotNames[gearSlot]+" 교체",752,404,455,36,18,Gold,0,true);
+        int y=445;
+        int choices=Enumerable.Range(0,Hero.RareKey+1).Count(key=>h.Accepts(gearSlot,key));
+        int step=choices==6?30:choices==5?36:45;
+        for(int i=0;i<=Hero.RareKey;i++) {
+            int key=i;
+            if(!h.Accepts(gearSlot,key)) continue;
+            string label=key==0?"해제":"["+Hero.GearTag(gearSlot,key)+"]  "+h.GearName(gearSlot,key)+"   "+BonusText(h.GearStats(gearSlot,key));
+            Button(label,748,y,455,step-4,()=>{
+                if(h.Equip(gearSlot,key)) Save();
+            },h.GearAt(gearSlot)==key,key==Hero.RelicKey?12:15);
+            y+=step;
+        }
+        c.Text(gearSlot>=3?"착용 중인 장신구를 선택하면 두 칸을 맞바꿉니다.":
+            "불 → 번개 → 물 → 불   ·   우위 +25%   ·   같은 속성 저항 20%",741,628,472,34,15,Mist,1);
+    }
     void SelectHero(int who) {
         if(swap>=0 && who!=member) {
             int other=Array.IndexOf(line,who);
@@ -95,8 +136,8 @@ public sealed partial class Chronicle
         c.Rect(0,0,1280,720,"#01101CBE");
         Panel(28,27,1224,665);
         c.Text("승 선 부",65,51,180,52,31,Gold,0,true,true);
-        c.Text("출전 4인   /   직업 숙련과 계승",255,55,550,46,19,Mist);
-        Button("돌아가기",1060,50,150,46,()=>{swap=-1;Switch(parent);});
+        c.Text("출전 "+Math.Min(recruit,line.Length)+"인   /   직업 숙련과 계승",255,55,389,46,19,Mist);
+        Button("돌아가기",1060,50,150,46,()=>{showGear=false;swap=-1;Switch(parent);});
         c.Line(63,117,1212,117,1,"#AB9567");
 
         for(int i=0;i<recruit;i++) {
@@ -108,6 +149,8 @@ public sealed partial class Chronicle
         }
         Hero h=cast[member];
         var stats=h.Stats;
+        string experience=h.Level==Hero.MaxLevel?"최고 레벨":"다음 레벨까지 "+(h.NextExperience-h.Experience)+" EXP";
+        Center("Lv. "+h.Level+"    ·    "+experience,310,124,432,33,17,Mint);
         int place=Array.IndexOf(line,member);
         c.Shadow(531,321,63,17);
         Actors.Draw(c,member,531,319,4.1f,"idle",time%1);
@@ -116,11 +159,16 @@ public sealed partial class Chronicle
         Center("공격 "+stats.Atk+"     마력 "+stats.Mag+"     방어 "+stats.Def,310,411,432,30,17,White);
         Center("고유 특기   ·   "+h.Talent,310,456,432,34,17,Mint);
         Center(h.TalentDesc,310,489,432,32,15,White);
-        Center(h.Equipped?"장착   ·   "+h.Relic:"장비 단서   ·   "+Clue[member],310,534,432,29,15,Gold);
+        Center(h.OwnsRelic?(h.Equipped?"장착":"보유")+"   ·   "+h.Relic:"장비 단서   ·   "+Clue[member],310,534,432,29,15,Gold);
         if(recruit>4 && place>=0)
             Button(swap==-1?"출전 동료 교체":"교체할 동료를 선택하세요",372,593,308,49,()=>swap=swap<0?place:-1,swap>=0);
         else Center(recruit<5?"다섯 번째 동료부터 교체 가능":"출전 중인 동료를 먼저 선택하세요",310,591,432,48,16,Mist);
 
+        if(showGear) {
+            GearPanel(h);
+            Button("직업 보기",659,50,155,46,()=>showGear=false,false,17);
+            return;
+        }
         c.Text("직업 선택",752,134,216,42,21,Gold,0,true);
         c.Text("숙련   "+h.Mastered.Count+" / 8",978,134,226,42,18,Mint,2);
         int inspect=Array.IndexOf(JobList,h.JobId);
@@ -136,7 +184,11 @@ public sealed partial class Chronicle
             },h.JobId==id,16);
         }
         var skills=Jobs.Skills(JobList[inspect],h.Mastered);
-        c.Text(skills.Count>3?"모든 직업 기술 계승":string.Join("  /  ",skills.Select(s=>s.Name)),750,560,458,35,17,Mint,1,true);
-        c.Text("전투 승리 시 현재 직업 숙련 및 영구 보너스 획득\n모든 직업을 숙련하면 초보자가 각성합니다.",743,605,474,55,15,Mist,1);
+        Button("장비 관리",659,50,155,46,()=>{showGear=true;gearSlot=0;},false,17);
+        string summary=Jobs.Awakened(JobList[inspect],h.Mastered)?"모든 직업 기술 계승":
+            skills.Count>3?string.Join("  /  ",skills.Take(3).Select(s=>s.Name))+"  외 "+(skills.Count-3)+"개":
+            string.Join("  /  ",skills.Select(s=>s.Name));
+        c.Text(summary,750,560,458,35,16,Mint,1,true);
+        c.Text("직업 숙련 시 마법과 능력치 보너스를 영구 획득합니다.\n모든 직업을 숙련하면 초보자가 각성합니다.",743,605,474,55,15,Mist,1);
     }
 }

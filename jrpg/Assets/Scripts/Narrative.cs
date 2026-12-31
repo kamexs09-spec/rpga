@@ -10,7 +10,7 @@ public sealed partial class Chronicle
     }
     static readonly Page[] Story={
         new Page("Harbor","640년   /   수몰된 미렌항","이안",
-            "들었어? 물 밑에서 종이 울렸어. 짧게 세 번, 길게 두 번.\n스무 해 전 그날, 우리가 못 들어간 창고의 구조 신호야.","시계탑 조사"),
+            "들었어? 물 밑에서 종이 울렸어. 짧게 세 번, 길게 두 번.\n스무 해 전 그날, 우리가 못 들어간 창고의 구조 신호야.","부두 탐험"),
         new Page("Harbor","640년   /   시계탑","세라",
             "멈춘 시침에 목각 제비가 걸려 있어. 예언자 아델의 글씨야.\n‘640년, 오늘 밤. 마지막 배는 산꼭대기에서 떠났다.’","제비를 돌린다"),
         new Page("Harbor","640년   /   시계탑 승강기","로엔",
@@ -67,6 +67,7 @@ public sealed partial class Chronicle
         Save();
     }
     void AdvanceStory() {
+        if(chapter==0) { EnterHarbor(); return; }
         var cmd=Story[chapter].Action;
         if(cmd.StartsWith("fight",StringComparison.Ordinal)) { StartBattle(cmd[5]-'0'); return; }
         if(cmd=="end") { Switch(View.End); Cue("victory"); return; }

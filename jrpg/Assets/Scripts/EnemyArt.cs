@@ -31,8 +31,10 @@ public static class EnemyArt
             tiles = new Stamp().Make(id, action, frame);
             Frames.Add(key, tiles);
         }
+        if (id != 3) c.BeginActor(x, y);
         foreach (Tile t in tiles)
             c.Rect(x + (t.X - 64) * scale, y + (t.Y - 80) * scale, t.W * scale, t.H * scale, t.Color);
+        if (id != 3) c.EndActor();
     }
 
     sealed class Stamp

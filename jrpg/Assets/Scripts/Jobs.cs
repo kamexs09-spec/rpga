@@ -120,6 +120,11 @@ public static class Jobs
             Inherit(parent, visited, result);
     }
 
+    public static bool IsMagic(JobSkill skill)
+    {
+        return skill.Kind == "magic" || skill.Kind == "heal" || skill.Kind == "all";
+    }
+
     public static List<JobSkill> Skills(string id, IEnumerable<string> mastered)
     {
         var result = new List<JobSkill>();
@@ -128,6 +133,12 @@ public static class Jobs
         if (Awakened(id, mastered))
             foreach (string key in All.Keys)
                 Inherit(key, visited, result);
+        // Mastered spells remain available across unrelated jobs. Physical skills
+        // still follow prerequisites or awakened novice rules.
+        foreach (string key in mastered)
+            if (visited.Add(key) && All.ContainsKey(key))
+                foreach (var skill in All[key].Skills)
+                    if (IsMagic(skill)) result.Add(skill);
         return result;
     }
 

@@ -3,6 +3,8 @@ using System;
 // Coordinates are in a 1280 x 720 stage, independent of the host's window size.
 public abstract class ArtCanvas
 {
+    public virtual void BeginActor(float x, float y) {}
+    public virtual void EndActor() {}
     public abstract void Rect(float x, float y, float w, float h, string color);
     public abstract void Image(string asset, float x, float y, float w, float h);
     public abstract void Text(string label, float x, float y, float w, float h,

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -35,7 +35,10 @@ public sealed partial class Chronicle
                 var options=battle.Options;
                 int pick=options.FindIndex(s=>s.Kind=="quartet");
                 if(pick<0) pick=options.FindIndex(s=>s.Name=="힘껏 치기");
-                Input(pick>=0 && options[pick].Mp<=battle.Party[battle.Turn].Mp?pick:0);
+                if(pick>=0 && options[pick].Mp<=battle.Party[battle.Turn].Mp) {
+                    Input(1);
+                    Input(options.Skip(1).Take(pick-1).Count(s=>!Jobs.IsMagic(s)));
+                } else Input(0);
             }
             Draw(screen);
             Tick(2);
@@ -47,7 +50,38 @@ public sealed partial class Chronicle
         while(difficulty!=mode) Key("d");
         Input(0);
         Check(recruit==3 && chapter==0 && File.Exists(path),"first save");
-        for(int i=0;i<4;i++) Input(0);
+        Input(0);
+        Check(view==View.Harbor,"harbor entry");
+        Key("left"); Key("up"); Tick(3); Release("left"); Release("up"); Tick(.1f);
+        Check(footX==100 && footY==430,"walk bounds");
+        Draw(screen); Click(240,382); Tick(4);
+        Check(view==View.Harbor && chapter==0,"signal required");
+        Draw(screen); Click(620,382); Tick(4);
+        Key("ok"); Key("i");
+        Check(view==View.Bag && bag.Data=="2,1,1","loot once and open bag");
+        Key("back"); Key("back"); Input(0);
+        Check(view==View.Harbor && footX==620 && footY==484 && supplyTaken,"dock checkpoint");
+        Key("ok");
+        Check(bag.Data=="2,1,1","no repeated loot after load");
+        foreach(int x in new[]{1040,240}) { Draw(screen); Click(x,382); Tick(4); }
+        Check(view==View.Harbor && room==6,"tower interior");
+        Draw(screen); Click(1040,382); Tick(4);
+        Check(view==View.Story && chapter==1 && signalFound && supplyTaken,"harbor investigation");
+        for(int i=0;i<3;i++) Input(0);
+        if(mode==0) {
+            int actor=battle.Turn;
+            Input(3); Input(0); Key("back");
+            Check(selectedItem<0 && menu==CommandMenu.Items,"cancel item target");
+            Input(0); Input(1);
+            Check(bag.Count(0)==2 && battle.Turn==actor,"no waste at full health");
+            battle.Party[1].Hp-=20;
+            Input(1);
+            Check(bag.Count(0)==1 && battle.Turn!=actor,"one potion and one action");
+            var checkpoint=new Chronicle(path,k=>{});
+            checkpoint.Input(0);
+            Check(checkpoint.view==View.Story && checkpoint.chapter==3 && checkpoint.bag.Count(0)==1,
+                "consumption persists at battle checkpoint");
+        }
         Fight();
         Check(chapter==4,"gate choice");
         Input(0); Check(chapter==5,"ruined present");
@@ -69,6 +103,13 @@ public sealed partial class Chronicle
                     Input(0); Input(0);
                     Check(cast[i].Equipped,"equipment "+i);
                     Input(1);
+                }
+                if(leg==0) {
+                    Input(8); Input(10);
+                    Check(view==View.Visit,"present day Miren");
+                    Input(5);
+                    Check(view==View.Harbor && supplyTaken && signalFound,"revisit");
+                    Key("back"); Input(1); Input(5);
                 }
                 Input(4); Input(9);
                 Input(13); Check(view==View.Crew,"crew");

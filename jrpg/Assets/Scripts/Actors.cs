@@ -157,10 +157,10 @@ public static class Actors
     }
     private static readonly Dictionary<int, Strip[]> Cache = new Dictionary<int, Strip[]>();
 
-    public static void Draw(ArtCanvas c, int hero, float x, float y, float scale, string pose, float progress)
+    public static void Draw(ArtCanvas c, int hero, float x, float y, float scale, string pose, float progress, bool faceRight=false, bool silhouette=false)
     {
         if ((uint)hero >= Themes.Length || scale <= 0) return;
-        int action = pose == "attack" ? 1 : pose == "cast" ? 2 : pose == "hit" ? 3 : pose == "down" ? 4 : 0;
+        int action = pose == "attack" ? 1 : pose == "cast" ? 2 : pose == "hit" ? 3 : pose == "down" ? 4 : pose=="walk"?5:0;
         int frame = action == 4 ? 0 : Math.Max(0, Math.Min(7, (int)(progress * 8)));
         int key = hero * 100 + action * 10 + frame;
         Strip[] pixels;
@@ -169,8 +169,10 @@ public static class Actors
             pixels = new Sprite(hero, action, frame).Flatten();
             Cache.Add(key, pixels);
         }
+        if(!silhouette) c.BeginActor(x, y);
         foreach (Strip r in pixels)
-            c.Rect(x + r.X * scale, y + r.Y * scale, r.W * scale, r.H * scale, r.Color);
+            c.Rect(x + (faceRight?-r.X-r.W:r.X) * scale * .5f, y + r.Y * scale * .5f, r.W * scale * .5f, r.H * scale * .5f, silhouette?"#8EEFFF68":r.Color);
+        if(!silhouette) c.EndActor();
     }
 
     private sealed class Sprite
@@ -215,6 +217,8 @@ public static class Actors
             // Body, head, cape and forward hand move on different tracks.
             int lean = strike ? -3 : hurt ? (f < 4 ? 3 : 1) : fallen ? -4 : 0;
             int lift = fallen ? 6 : cast ? -1 : (hurt || strike || (f >= 3 && f < 6)) ? 1 : 0;
+            int stride = action==5 ? (int)Math.Round(2*Math.Sin(Math.PI*f/4)) : 0;
+            if(action==5) lift = Math.Abs(stride)==2 ? 0 : -1;
             int hx = lean + (hurt ? 2 : strike || fallen ? -1 : 0);
             int hy = lift + (fallen ? 2 : cast ? -1 : 0);
             int wind = f >= 3 && f <= 5 ? 1 : 0;
@@ -271,7 +275,7 @@ public static class Actors
 ....#");
             if (!fallen)
             {
-                Paint(12 + (strike ? 2 : 0), 28, @"######
+                Paint(12 + (strike ? 2 : stride), 28-Math.Max(0,stride), @"######
 #dmmmd#
 #dmmmd#
 #ggGgg#
@@ -281,7 +285,7 @@ public static class Actors
 #rrkrk#
 #mwwMmk#
 ########");
-                Paint(4 + (strike ? -2 : 0), 28, @"..######
+                Paint(4 + (strike ? -2 : -stride), 28+Math.Min(0,stride), @"..######
 ..#dmmMd#
 ..#dmmMd#
 ..#ggGGg#
@@ -565,28 +569,77 @@ k");
             }
         }
 
+        private void Blend(char target, char source, char light, int weight)
+        {
+            string shade = "#";
+            for (int i = 1; i < 7; i += 2)
+            {
+                int a = Convert.ToInt32(colors[source].Substring(i, 2), 16);
+                int b = Convert.ToInt32(colors[light].Substring(i, 2), 16);
+                shade += ((a * (8 - weight) + b * weight) / 8).ToString("X2");
+            }
+            colors[target] = shade;
+        }
+
+        // Resolve fine details after occlusion, once per cached pose. Keep
+        // highlights anchored to material boundaries as the actor moves.
+        private char[,] Detail()
+        {
+            Blend('1', 'L', 'W', 4);
+            Blend('2', 'H', 'L', 4);
+            Blend('3', 'S', 's', 4);
+            Blend('4', 'C', 'W', 2);
+            Blend('5', 'c', 'd', 4);
+            Blend('6', 'A', 'W', 3);
+            Blend('7', 'G', 'W', 6);
+            Blend('8', 'e', 'u', 4);
+            var fine = new char[Height * 2, Width * 2];
+            for (int row = 0; row < Height; row++)
+            for (int col = 0; col < Width; col++)
+            {
+                char p = grid[row, col];
+                if (p == 0) continue;
+                char above = row > 0 ? grid[row - 1, col] : (char)0;
+                char below = row + 1 < Height ? grid[row + 1, col] : (char)0;
+                char left = col > 0 ? grid[row, col - 1] : (char)0;
+                int x = col * 2, y = row * 2;
+                fine[y, x] = fine[y, x + 1] = fine[y + 1, x] = fine[y + 1, x + 1] = p;
+                if (p == 'L' && above != 'L') fine[y, x] = '1';
+                if (p == 'H' && left == 'L') fine[y, x] = fine[y + 1, x + 1] = '2';
+                if (p == 'S' && "bhH".IndexOf(above) >= 0) fine[y, x] = fine[y, x + 1] = '3';
+                if (p == 'e') fine[y + 1, x] = '8';
+                if (p == 'C' && left == '#') fine[y, x] = fine[y + 1, x] = '4';
+                if (p == 'c' && (below == 'd' || below == '#')) fine[y + 1, x] = fine[y + 1, x + 1] = '5';
+                if (p == 'A' && above == 'a') fine[y, x] = fine[y, x + 1] = '6';
+                if (p == 'G' && above != 'G') fine[y, x] = '7';
+                if (p == 'M' && left == 'w') fine[y, x] = 'W';
+            }
+            return fine;
+        }
+
         public Strip[] Flatten()
         {
+            var fine = Detail();
             var spans = new List<Strip>();
-            for (int y = 0; y < Height; y++)
+            for (int y = 0; y < Height * 2; y++)
             {
-                for (int x = 0; x < Width;)
+                for (int x = 0; x < Width * 2;)
                 {
                     int start = x;
-                    char pixel = grid[y, x++];
+                    char pixel = fine[y, x++];
                     if (pixel == 0) continue;
-                    while (x < Width && grid[y, x] == pixel) x++;
+                    while (x < Width * 2 && fine[y, x] == pixel) x++;
                     int stop = y + 1;
-                    while (stop < Height)
+                    while (stop < Height * 2)
                     {
                         int check = start;
-                        while (check < x && grid[stop, check] == pixel) check++;
+                        while (check < x && fine[stop, check] == pixel) check++;
                         if (check != x) break;
-                        for (int k = start; k < x; k++) grid[stop, k] = (char)0;
+                        for (int k = start; k < x; k++) fine[stop, k] = (char)0;
                         stop++;
                     }
                     spans.Add(new Strip {
-                        X = start - Left - 12, Y = y - Top - 38, W = x - start, H = stop - y,
+                        X = start - (Left + 12) * 2, Y = y - (Top + 38) * 2, W = x - start, H = stop - y,
                         Color = colors[pixel]
                     });
                 }

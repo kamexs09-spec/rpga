@@ -103,7 +103,7 @@ sealed class WindowsHost : Form
         switch (keyData & Keys.KeyCode)
         {
             case Keys.Up: case Keys.Down: case Keys.Left: case Keys.Right:
-            case Keys.Enter: case Keys.Escape: return true;
+            case Keys.Enter: case Keys.Escape: case Keys.Tab: return true;
             default: return base.IsInputKey(keyData);
         }
     }
@@ -120,6 +120,8 @@ sealed class WindowsHost : Form
             case Keys.Enter: case Keys.Space: key = "ok"; break;
             case Keys.Escape: key = "back"; break;
             case Keys.M: key = "m"; break;
+            case Keys.I: key = "i"; break;
+            case Keys.Tab: key = "tab"; break;
             case Keys.D: key = "d"; break;
             default:
                 int n = e.KeyValue - (int)(e.KeyValue >= (int)Keys.NumPad0 ? Keys.NumPad0 : Keys.D0);
@@ -127,10 +129,21 @@ sealed class WindowsHost : Form
                 key = n.ToString();
                 break;
         }
-        e.SuppressKeyPress = true;
+        e.Handled = true;
+        e.SuppressKeyPress = key!="up" && key!="down" && key!="left" && key!="right";
         game.Key(key);
     }
 
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        game.Release(e.KeyCode.ToString().ToLowerInvariant());
+        base.OnKeyUp(e);
+    }
+    protected override void OnDeactivate(EventArgs e)
+    {
+        game?.StopWalking();
+        base.OnDeactivate(e);
+    }
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -148,6 +161,26 @@ sealed class DesktopCanvas : ArtCanvas, IDisposable
     readonly Dictionary<string, SolidBrush> brushes = new Dictionary<string, SolidBrush>();
     readonly Dictionary<int, Font> fonts = new Dictionary<int, Font>();
     readonly Dictionary<string, Bitmap> backgrounds = new Dictionary<string, Bitmap>();
+    readonly Stopwatch atmosphere = Stopwatch.StartNew();
+
+    static void Grade(Graphics graphics, int width, int height, bool night)
+    {
+        // Bake the broad lighting once per painting on the software renderer.
+        using (var path = new GraphicsPath())
+        {
+            path.AddEllipse(-width*.24f,-height*.24f,width*1.48f,height*1.48f);
+            using (var light = new PathGradientBrush(path))
+            {
+                light.CenterPoint = new PointF(width*.32f,height*.3f);
+                light.InterpolationColors = new ColorBlend {
+                    Positions = new[] { 0f,.52f,1f },
+                    Colors = new[] { Color.FromArgb(72,5,10,33),Color.FromArgb(0,38,48,69),
+                        night ? Color.FromArgb(32,120,184,255) : Color.FromArgb(28,255,211,128) }
+                };
+                graphics.FillRectangle(light,0,0,width,height);
+            }
+        }
+    }
     readonly StringFormat format = new StringFormat(StringFormat.GenericTypographic) {
         LineAlignment = StringAlignment.Center,
         FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip
@@ -216,11 +249,21 @@ sealed class DesktopCanvas : ArtCanvas, IDisposable
             using (var source = System.Drawing.Image.FromStream(stream))
             {
                 bitmap = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppPArgb);
-                using (var graphics = Graphics.FromImage(bitmap)) graphics.DrawImageUnscaled(source, 0, 0);
+                using (var graphics = Graphics.FromImage(bitmap))
+                {
+                    graphics.DrawImageUnscaled(source, 0, 0);
+                    if (asset != "Atlas")
+                        Grade(graphics,source.Width,source.Height,asset == "Midnight" || asset == "Arcana");
+                }
             }
             backgrounds.Add(asset, bitmap);
         }
-        g.DrawImage(bitmap, x, y, w, h);
+        if (asset == "Atlas") g.DrawImage(bitmap, x, y, w, h);
+        else
+        {
+            float drift = (float)Math.Sin(atmosphere.Elapsed.TotalSeconds*.23)*3;
+            g.DrawImage(bitmap, x-5+drift, y-3, w+10, h+6);
+        }
     }
 
     public void Dispose()

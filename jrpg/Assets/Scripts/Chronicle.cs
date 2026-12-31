@@ -5,7 +5,7 @@ using System.Linq;
 
 public sealed partial class Chronicle
 {
-    enum View { Title, Overwrite, Story, Atlas, Crew, Fight, Won, Lost, End, Visit }
+    enum View { Title, Overwrite, Story, Atlas, Crew, Fight, Won, Lost, End, Visit, Harbor, Bag, Talk, Market }
     View view, parent, battleOrigin;
     readonly string path;
     readonly Action<string> sound;
@@ -40,6 +40,9 @@ public sealed partial class Chronicle
     }
 
     void Reset() {
+        Array.Clear(respawn,0,respawn.Length); cameraX=0;
+        gold=150; room=errand=tideNote=0;
+        ResetHarbor();
         cast=Enumerable.Range(0,8).Select(i=>new Hero(i)).ToArray();
         line=new[]{0,1,2,3};
         recruit=3; era=3; chapter=port=member=0;
@@ -51,6 +54,7 @@ public sealed partial class Chronicle
     void ToggleMusic() { muted=!muted; Music(); Say(muted?"소리 꺼짐":"소리 켜짐"); }
     void Say(string text) { notice=text; noticeTime=2.6f; }
     void Switch(View next) {
+        if(view==View.Harbor) StopWalking();
         view=next;
         focus=0; noticeTime=0; buttons.Clear();
     }
@@ -60,8 +64,15 @@ public sealed partial class Chronicle
     void Save() {
         if(string.IsNullOrEmpty(path)) return;
         try {
-            var rows=new List<string>{"MIREN-2", string.Join(",",chapter,recruit,era,port,difficulty),string.Join(",",line)};
-            foreach(var h in cast) rows.Add(h.JobId+";"+(h.Equipped?"1":"0")+";"+string.Join(",",h.Xp));
+            var rows=new List<string>{"MIREN-6", string.Join(",",chapter,recruit,era,port,difficulty),string.Join(",",line)};
+            foreach(var h in cast) rows.Add(h.JobId+";"+(h.OwnsRelic?"1":"0")+";"+string.Join(",",h.Xp)+";"+h.GearData);
+            rows.Add(bag.Data);
+            rows.Add(HarborData());
+            rows.Add(MarketData());
+            rows.Add(string.Join(",",room,errand,tideNote));
+            rows.Add(string.Join(",",respawn.Select(n=>(int)Math.Ceiling(n))));
+            rows.Add(string.Join(",",cast.Select(h=>h.Experience)));
+            rows.Add(string.Join(",",cast.Select(h=>h.RareMask)));
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
             File.WriteAllLines(path+".new",rows);
             if(File.Exists(path)) File.Replace(path+".new",path,null);
@@ -73,7 +84,10 @@ public sealed partial class Chronicle
     void Load() {
         try {
             var rows=File.ReadAllLines(path);
-            if(rows[0]!="MIREN-2" && rows[0]!="MIREN-1") throw new FormatException();
+            bool growthSave=rows[0]=="MIREN-6";
+            bool fieldSave=growthSave || rows[0]=="MIREN-5";
+            bool townSave=fieldSave || rows[0]=="MIREN-4";
+            if(!townSave && rows[0]!="MIREN-3" && rows[0]!="MIREN-2" && rows[0]!="MIREN-1") throw new FormatException();
             var v=Numbers(rows[1]);
             Reset();
             chapter=v[0]; recruit=v[1]; era=v[2]; port=v[3]; line=Numbers(rows[2]);
@@ -85,46 +99,91 @@ public sealed partial class Chronicle
                 difficulty<0 || difficulty>2 ||
                 port<0 || port>4 || line.Length!=4 || line.Distinct().Count()!=4 ||
                 line.Any(i=>i<0 || i>=Math.Max(4,recruit))) throw new FormatException();
+            if(townSave) LoadMarket(rows[13]);
+            if(growthSave) {
+                var experience=Numbers(rows[16]); var owned=Numbers(rows[17]);
+                if(experience.Length!=cast.Length || owned.Length!=cast.Length) throw new FormatException();
+                foreach(var h in cast) h.RestoreGrowth(experience[h.Id],owned[h.Id]);
+            }
             foreach(var h in cast) {
                 var parts=rows[h.Id+3].Split(';');
-                h.Equipped=parts[1]=="1";
+                if(parts[1]!="0" && parts[1]!="1") throw new FormatException();
+                if(parts.Length==3) h.Equipped=parts[1]=="1";
+                else h.RestoreGear(parts[1]=="1",Numbers(parts[3]));
                 h.Xp=Numbers(parts[2]);
                 if(h.Xp.Length!=8 || h.Xp.Any(n=>n<0 || n>Jobs.Threshold) || !Jobs.Unlocked(parts[0],h.Mastered))
                     throw new FormatException();
                 h.Change(parts[0]); h.Recover();
             }
-            Switch(Story[chapter].Action=="map" ? View.Atlas : View.Story);
+            if(townSave || rows[0]=="MIREN-3") {
+                bag.Load(rows[11]);
+                var location=Numbers(rows[12]);
+                if(townSave) {
+                    var state=Numbers(rows[14]);
+                    if(!fieldSave && state[0]>6) throw new FormatException();
+                    room=state[0];
+                }
+                LoadHarbor(location);
+                if(townSave) LoadTown(Numbers(rows[14]));
+                if(fieldSave) {
+                    var remaining=Numbers(rows[15]);
+                    if(remaining.Length!=(growthSave?respawn.Length:2) || remaining.Any(n=>(uint)n>RespawnSeconds)) throw new FormatException();
+                    for(int i=0;i<remaining.Length;i++) respawn[i]=remaining[i];
+                }
+                cameraX=CameraGoal();
+            } else if(chapter>0) {
+                signalFound=true;
+                bag.Add(0,2); bag.Add(1,1);
+            }
+            Switch(inHarbor?View.Harbor:Story[chapter].Action=="map" ? View.Atlas : View.Story);
         } catch(Exception) { Reset(); Switch(View.Title); Say("기록을 불러오지 못했습니다."); }
     }
 
-    void StartBattle(int id,bool training=false) {
+    void StartBattle(int id,bool training=false,int[] pack=null) {
+        xpReport="";
         practice=training;
         battleOrigin=view;
         foreach(var h in cast) h.Recover();
-        battle=new Battle(line.Select(i=>cast[i]).ToArray(),id) { Difficulty=difficulty };
-        beat=null; motion=0; turnPage=0;
+        battle=new Battle(line.Take(id>=3?Math.Min(4,recruit):4).Select(i=>cast[i]).ToArray(),id,mandatory:!training && id<3,pack:pack) { Difficulty=difficulty };
+        beat=null; motion=0; OpenCommands(CommandMenu.Main);
         Switch(View.Fight); Music();
     }
     static int Link(string kind) { return kind=="duo"?2:kind=="trio"?3:kind=="quartet"?4:0; }
     void Act(int index) {
         if(motion>0) return;
-        beat=battle.Act(index);
-        if(beat==null) { Say("MP가 부족합니다."); return; }
-        focus=turnPage=0; buttons.Clear();
+        Animate(battle.Act(index),"MP가 부족합니다.");
+    }
+    void Animate(Beat action,string rejection) {
+        if(action==null) { Say(rejection); return; }
+        beat=action;
+        OpenCommands(CommandMenu.Main);
         motion=Duration;
-        Cue(Link(beat.Effect)>0?"combo":beat.Effect);
+        Cue(beat.Effect=="escape"?"select":Link(beat.Effect)>0?"combo":beat.Effect);
     }
     float Duration { get { return beat!=null && Link(beat.Effect)>0?1.55f:.78f; } }
     public void Tick(float dt) {
         time+=dt; noticeTime-=dt; transition-=dt;
+        if(view==View.Harbor) {
+            for(int i=0;i<respawn.Length;i++) respawn[i]=Math.Max(0,respawn[i]-dt);
+            Walk(dt);
+            cameraX+=(CameraGoal()-cameraX)*(1-(float)Math.Exp(-9*dt));
+        }
         if(view!=View.Fight) return;
         motion=Math.Max(0,motion-dt);
         if(motion>0) return;
         beat=null;
-        if(battle.Lost || battle.Won) {
+        if(battle.Escaped) {
+            if(FieldFight) { Retreat(); return; }
+            foreach(var h in cast) h.Recover();
+            Switch(battleOrigin); Music(); Say("전투에서 벗어났습니다.");
+        } else if(battle.Lost || battle.Won) {
             if(battle.Won) {
-                foreach(var h in battle.Party) h.Train(Jobs.Threshold);
-                if(!practice) chapter++;
+                if(FieldFight) CollectFieldRewards();
+                else {
+                    AwardExperience(practice?20:60+battle.EnemyId*30);
+                    foreach(var h in battle.Party) h.Train(Jobs.Threshold);
+                    if(!practice) chapter++;
+                }
             }
             foreach(var h in cast) h.Recover();
             Switch(battle.Won?View.Won:View.Lost);
@@ -133,8 +192,10 @@ public sealed partial class Chronicle
     }
 
     public void Click(float x,float y) {
+        if(view==View.Fight && beat==null && battle.Turn<4 && PickFoe(x,y)) return;
         for(int i=buttons.Count-1;i>=0;i--)
             if(buttons[i].Contains(x,y)) { Press(i); return; }
+        if(view==View.Harbor) PointWalk(x,y);
     }
     public void Hover(float x,float y) {
         for(int i=buttons.Count-1;i>=0;i--)
@@ -150,11 +211,20 @@ public sealed partial class Chronicle
         if(key=="m") { ToggleMusic(); return; }
         if(key=="d") { ChangeDifficulty(); return; }
         if(view==View.Fight && (motion>0 || battle.Turn==4)) return;
+        if(view==View.Fight && key=="tab") { CycleFoe(); return; }
+        if(view==View.Harbor && HarborKey(key)) return;
+        if(key=="i" && view==View.Bag) { Switch(bagOrigin); return; }
+        if(key=="i" && (view==View.Story || view==View.Atlas || view==View.Visit)) { OpenBag(); return; }
         if(key=="back") {
-            if(view==View.Crew) { swap=-1; Switch(parent); }
+            if(view==View.Crew) {
+                if(showGear) { showGear=false; focus=0; buttons.Clear(); return; }
+                swap=-1; Switch(parent);
+            }
             else if(view==View.Visit) Switch(View.Atlas);
             else if(view==View.Story || view==View.Atlas || view==View.End || view==View.Overwrite) Switch(View.Title);
-            else if(view==View.Fight && turnPage>0) { turnPage=0; focus=0; buttons.Clear(); }
+            else if(view==View.Bag) Switch(bagOrigin);
+            else if(view==View.Talk || view==View.Market) Switch(View.Harbor);
+            else if(view==View.Fight && !CancelItemTarget()) OpenCommands(CommandMenu.Main);
             return;
         }
         if(key.StartsWith("debug-",StringComparison.Ordinal)) {
@@ -162,11 +232,26 @@ public sealed partial class Chronicle
             Reset(); recruit=8; chapter=19;
             foreach(var hero in cast) hero.Train(3);
             Switch(View.Story);
+            if(DebugGroup(key) || DebugField(key)) return;
+            if(DebugTown(key)) return;
+            if(key=="debug-harbor" || key=="debug-bag") {
+                Reset(); EnterHarbor();
+                if(key=="debug-bag") { TakeSupplies(); OpenBag(); }
+            }
             if(key=="debug-map") Switch(View.Atlas);
             if(key=="debug-crew") Switch(View.Crew);
+            if(key=="debug-gear") { CrewMenu(); showGear=true; gearSlot=0; }
+            if(key=="debug-techniques" || key=="debug-magic" || key=="debug-items" || key=="debug-low") {
+                if(key=="debug-magic") foreach(var hero in cast) hero.Change("mage");
+                if(key=="debug-items") TakeSupplies();
+                StartBattle(0);
+                if(key=="debug-items") battle.Party[1].Hp-=38;
+                if(key!="debug-low") OpenCommands(key=="debug-magic"?CommandMenu.Magic:
+                    key=="debug-items"?CommandMenu.Items:CommandMenu.Techniques);
+            }
             if(key=="debug-battle" || key=="debug-combo" || key=="debug-boss") {
                 StartBattle(key=="debug-boss"?2:0);
-                if(key=="debug-combo") { Act(5); Tick(.95f); }
+                if(key=="debug-combo") { Act(battle.Options.FindIndex(s=>s.Kind=="quartet")); Tick(.95f); }
             }
             return;
         }
@@ -174,7 +259,10 @@ public sealed partial class Chronicle
         if(key=="ok") Press(focus);
         else if(key=="down" || key=="right") focus=(focus+1)%buttons.Count;
         else if(key=="up" || key=="left") focus=(focus+buttons.Count-1)%buttons.Count;
-        else if(key.Length==1 && key[0]>='1' && key[0]<='9') Press(key[0]-'1');
+        else if(key.Length==1 && key[0]>='1' && key[0]<='9') {
+            int index=key[0]-'1';
+            if(view!=View.Fight || index<numberedCommands) Press(index);
+        }
     }
 
     static float Sin(float a) { return (float)Math.Sin(a); }
@@ -200,7 +288,7 @@ public sealed partial class Chronicle
         c.Text(label,x+2,y+2,w,h,size,"#030815CE",1,true,serif);
         c.Text(label,x,y,w,h,size,color,1,true,serif);
     }
-    void CrewMenu() { parent=view; member=line[0]; swap=-1; Switch(View.Crew); }
+    void CrewMenu() { parent=view; member=line[0]; showGear=false; swap=-1; Switch(View.Crew); }
     void ChangeDifficulty() {
         difficulty=(difficulty+1)%3;
         if(battle!=null) battle.Difficulty=difficulty;
@@ -210,6 +298,7 @@ public sealed partial class Chronicle
     void Tools() {
         Button("동료 · 전직",1018,24,135,42,CrewMenu);
         Button(muted?"소리 ×":"소리 ♪",1162,24,90,42,ToggleMusic,false,16);
+        Button("소지품  I",695,24,119,42,OpenBag,false,16);
     }
 
     public void Draw(ArtCanvas canvas) {
@@ -220,6 +309,10 @@ public sealed partial class Chronicle
             case View.Crew: Crew(); break;
             case View.Atlas: Atlas(); break;
             case View.Visit: Visit(); break;
+            case View.Harbor: DrawHarbor(); break;
+            case View.Market: DrawMarket(); break;
+            case View.Talk: DrawHarbor(); break;
+            case View.Bag: DrawBag(); break;
             default: Combat(); break;
         }
         int dx=view==View.Fight || view==View.Won || view==View.Lost ? 1031 : view==View.Crew ? 847 : 828;
