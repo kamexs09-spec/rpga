@@ -104,6 +104,8 @@ public sealed partial class Chronicle
             if(available) Button("이어하기",727,445,294,55,Load);
             Button("새로운 여정",727,available?512:461,294,55,()=>{ if(available) Switch(View.Overwrite); else StartNew(); });
             Button(muted?"소리 켜기":"소리 끄기",727,available?579:528,294,46,ToggleMusic,false,16);
+            Button("해솔항  ·  본편 장면 리허설",60,579,325,46,OpenVoyage,true);
+            Button("본편  ·  해솔항에서 시작 / 계속",60,510,325,54,OpenCampaign,true);
         }
         Center("방향키  선택     ·     Enter  확인     ·     Esc  돌아가기     ·     M  소리",532,656,680,36,15,Mist);
     }

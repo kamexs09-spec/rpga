@@ -44,6 +44,13 @@ public sealed class ChronicleHost : MonoBehaviour
         music.loop = true;
         music.volume = effects.volume = .8f;
         canvas = new UnityCanvas();
+#if HAESOL_CHECK && UNITY_STANDALONE && !UNITY_EDITOR
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "-haesol-check") >= 0) {
+            Application.runInBackground = true;
+            StartCoroutine(HaesolTests.Play(instance => game = instance));
+            return;
+        }
+#endif
         bool check = Array.IndexOf(Environment.GetCommandLineArgs(), "-miren-check") >= 0;
         game = new Chronicle(check ? null : Path.Combine(Application.persistentDataPath, "chronicle.sav"), Play);
         if (check) {
@@ -133,7 +140,7 @@ public sealed class ChronicleHost : MonoBehaviour
                 music.Play();
             }
         }
-        game.Tick(Mathf.Min(.1f, Time.unscaledDeltaTime));
+        game?.Tick(Mathf.Min(.1f, Time.unscaledDeltaTime));
     }
 
     static string KeyName(KeyCode code)

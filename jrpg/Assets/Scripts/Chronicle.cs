@@ -5,7 +5,7 @@ using System.Linq;
 
 public sealed partial class Chronicle
 {
-    enum View { Title, Overwrite, Story, Atlas, Crew, Fight, Won, Lost, End, Visit, Harbor, Bag, Talk, Market }
+    enum View { Title, Overwrite, Story, Atlas, Crew, Fight, Won, Lost, End, Visit, Harbor, Bag, Talk, Market, Haesol }
     View view, parent, battleOrigin;
     readonly string path;
     readonly Action<string> sound;
@@ -162,6 +162,7 @@ public sealed partial class Chronicle
     }
     float Duration { get { return beat!=null && Link(beat.Effect)>0?1.55f:.78f; } }
     public void Tick(float dt) {
+        if(view==View.Haesol) { VoyageTick(dt); return; }
         time+=dt; noticeTime-=dt; transition-=dt;
         if(view==View.Harbor) {
             for(int i=0;i<respawn.Length;i++) respawn[i]=Math.Max(0,respawn[i]-dt);
@@ -192,6 +193,7 @@ public sealed partial class Chronicle
     }
 
     public void Click(float x,float y) {
+        if(OnFoot && WalkClick(x,y))return;
         if(view==View.Fight && beat==null && battle.Turn<4 && PickFoe(x,y)) return;
         for(int i=buttons.Count-1;i>=0;i--)
             if(buttons[i].Contains(x,y)) { Press(i); return; }
@@ -208,6 +210,9 @@ public sealed partial class Chronicle
         Cue("select"); run();
     }
     public void Key(string key) {
+        if(OnFoot && WalkKey(key))return;
+        if(view==View.Haesol && key=="back") { Switch(View.Title); return; }
+        if(view==View.Haesol && key=="d") return;
         if(key=="m") { ToggleMusic(); return; }
         if(key=="d") { ChangeDifficulty(); return; }
         if(view==View.Fight && (motion>0 || battle.Turn==4)) return;
@@ -303,6 +308,7 @@ public sealed partial class Chronicle
 
     public void Draw(ArtCanvas canvas) {
         c=canvas; buttons.Clear();
+        if(view==View.Haesol) { VoyageDraw(); return; }
         switch(view) {
             case View.Title: case View.Overwrite: Title(); break;
             case View.Story: case View.End: Narrative(); break;
