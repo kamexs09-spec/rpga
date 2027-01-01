@@ -1,0 +1,16 @@
+/Library/
+/Temp/
+/Obj/
+/Logs/
+/UserSettings/
+/Build/
+/Builds/
+/.idea/
+/.vs/
+/MemoryCaptures/
+/Recordings/
+/Preview/Miren.exe
+/*.csproj
+/*.sln
+/*.slnx
+/Miren-*.log
